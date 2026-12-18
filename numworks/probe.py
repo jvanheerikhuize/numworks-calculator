@@ -262,6 +262,18 @@ class CalculatorProbe:
             print(f"probe storage exception: {e}")
             return [], 0, fw.storage_size, False
 
+    def _load_storage(self, fw: FirmwareInfo) -> Storage:
+        """Read and parse the full storage buffer; errors propagate (nothing is written after a failed read)."""
+        if not fw.storage_address:
+            raise Exception("Storage address not found.")
+        if not self.dfu:
+            self.dfu = self.device.get_dfu()
+            self.dfu.claim()
+        self._select_alt_setting(fw.storage_address)
+        read_len = fw.storage_size + 2 * len(MAGIC_STORAGE_RECORD)
+        buf = self.dfu.upload(fw.storage_address, read_len)
+        return Storage(buf)
+
     def _select_alt_setting(self, address: int) -> None:
         """Select correct DFU alt setting based on address."""
         if not self.dfu:
@@ -344,16 +356,7 @@ class CalculatorProbe:
         if not res.firmware_info.storage_address:
             raise Exception("Storage address not found.")
 
-        scripts, used, total, ok = self._probe_storage(res.firmware_info)
-
-        # Read the raw buffer
-        storage = Storage()
-        if ok:
-            # Re-upload and parse to get actual Storage object to modify
-            self._select_alt_setting(res.firmware_info.storage_address)
-            read_len = res.firmware_info.storage_size + 8
-            buf = self.dfu.upload(res.firmware_info.storage_address, read_len)
-            storage = Storage(buf)
+        storage = self._load_storage(res.firmware_info)
 
         # Update or add script
         auto_byte = b"\x01" if auto_import else b"\x00"
@@ -391,13 +394,7 @@ class CalculatorProbe:
         if not res.firmware_info.storage_address:
             raise Exception("Storage address not found.")
 
-        scripts, used, total, ok = self._probe_storage(res.firmware_info)
-        storage = Storage()
-        if ok:
-            self._select_alt_setting(res.firmware_info.storage_address)
-            read_len = res.firmware_info.storage_size + 8
-            buf = self.dfu.upload(res.firmware_info.storage_address, read_len)
-            storage = Storage(buf)
+        storage = self._load_storage(res.firmware_info)
 
         system_names = {"gp.sys", "pr.sys"}
         initial_count = len(storage.records)
@@ -425,19 +422,8 @@ class CalculatorProbe:
         if not res.firmware_info.storage_address:
             raise Exception("Storage address not found.")
             
-        scripts, used, total, ok = self._probe_storage(res.firmware_info)
-        print(f"OK IS: {ok}")
-        
-        storage = Storage()
-        if ok:
-            self._select_alt_setting(res.firmware_info.storage_address)
-            read_len = res.firmware_info.storage_size + 8
-            buf = self.dfu.upload(res.firmware_info.storage_address, read_len)
-            print(f"Buf len: {len(buf)}, start: {buf[:16].hex()}")
-            storage = Storage(buf)
-            
-        print(f"Records found: {[r.name for r in storage.records]}")
-            
+        storage = self._load_storage(res.firmware_info)
+
         initial_count = len(storage.records)
         storage.records = [rec for rec in storage.records if rec.name != name]
         
